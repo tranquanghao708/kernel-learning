@@ -63,7 +63,7 @@
     - [3.4.2. Quan hệ giữa File Descriptor và struct file](#342-quan-hệ-giữa-file-descriptor-và-struct-file)
     - [3.4.3. File Descriptor được sử dụng như thế nào?](#343-file-descriptor-được-sử-dụng-như-thế-nào)
     - [3.4.4. close(fd) có làm mất Shared Memory Mapping không?](#344-closefd-có-làm-mất-shared-memory-mapping-không)
-    - [3.4.5. Cờ FD_CLOEXEC](#345-cờ-fd_cloexec)
+    - [3.4.5. Cờ `FD_CLOEXEC`](#345-cờ-fd_cloexec)
   - 3.5. Error handling
   - 3.6. Phân tích System Call và Kernel implementation
 - 4.`ftruncate()`
@@ -995,10 +995,10 @@ Hai FD có giá trị khác nhau nhưng cùng tham chiếu đến một Shared M
      └────────┬─────────┘            └────────┬─────────┘
               │                               │
               ▼                               ▼
-        ┌────────────┐                   ┌────────────┐
-        │ struct file│                   │ struct file│
-        │     A      │                   │     B      │
-        └─────┬──────┘                   └─────┬──────┘
+        ┌────────────┐                  ┌────────────┐
+        │ struct file│                  │ struct file│
+        │     A      │                  │     B      │
+        └─────┬──────┘                  └─────┬──────┘
               │                               │
               └──────────────┬────────────────┘
                              ▼
@@ -1098,11 +1098,9 @@ Sau khi gọi `close(fd)`, liên kết thông qua `FD` bị loại bỏ, nhưng 
 - 4.Các memory mapping đang tồn tại vẫn có thể tiếp tục truy cập object.
 - 5.Object được giải phóng khi không còn các tham chiếu cần thiết.
 
-**Ví dụ:**
+**Ví dụ:** Trước `shm_unlink()`:
 
 ```
-             Trước shm_unlink()
-
           Namespace: /dev/shm
           ┌────────────────────┐
           │ /shared_buffer     │
@@ -1119,10 +1117,11 @@ Sau khi gọi `close(fd)`, liên kết thông qua `FD` bị loại bỏ, nhưng 
         Process A     Process B
         FD = 3        FD = 4
         mmap()        mmap()
+```
 
+Sau `shm_unlink()`:
 
-             Sau shm_unlink()
-
+```
           Namespace: /dev/shm
           ┌────────────────────┐
           │ Không còn tên      │
@@ -1865,7 +1864,7 @@ Một trong những đặc điểm quan trọng của POSIX Shared Memory trên 
 
 Ví dụ:
 
-```
+```c
 ftruncate(fd, 16384);
 
 void *ptr = mmap(
@@ -2546,10 +2545,9 @@ Nếu thành công, `fd` có thể nhận giá trị như `3`, `4`, `5`,...
 
 #### 3.4.2. Quan hệ giữa File Descriptor và struct file
 
-Khi `shm_open()` thành công trên Linux, quá trình mở object dẫn đến việc tạo hoặc lấy một tham chiếu đến đối tượng struct file, sau đó cài đặt `FD` tương ứng trong bảng `FD` của process.
+Khi `shm_open()` thành công trên Linux, quá trình mở object dẫn đến việc tạo hoặc lấy một tham chiếu đến đối tượng struct file, sau đó cài đặt `FD` tương ứng trong bảng `FD` của process. Có thể mô tả quan hệ này:
 
 ```
-Có thể mô tả quan hệ này:
 Process A
     |
     v
@@ -2702,7 +2700,7 @@ Lý do là mapping có tham chiếu riêng đến đối tượng backing file. 
 
 Ba thao tác này không thể thay thế cho nhau.
 
-#### 3.4.5. Cờ FD_CLOEXEC
+#### 3.4.5. Cờ `FD_CLOEXEC`
 
 Một đặc điểm đáng chú ý của `shm_open()` là file descriptor được trả về có cờ `FD_CLOEXEC` được thiết lập theo POSIX. `FD_CLOEXEC` có nghĩa là file descriptor sẽ tự động được đóng khi process thực hiện thành công một thao tác `exec()`. **Ví dụ:**
 
@@ -2757,6 +2755,162 @@ Phân biệt:
 `FD_CLOEXEC` không có nghĩa là Shared Memory Object bị xóa khi `exec()` xảy ra. Nó chỉ kiểm soát vòng đời của file descriptor.
 
 ### 3.5. Error handling
+
+Trong quá trình tạo hoặc mở Shared Memory Object bằng `shm_open()`, thao tác có thể thất bại vì nhiều nguyên nhân khác nhau: object đã tồn tại, không đủ quyền truy cập, tên không hợp lệ, hết tài nguyên hệ thống hoặc vượt quá giới hạn file descriptor. Để xử lý những tình huống này, `shm_open()` sử dụng cơ chế trả về giá trị lỗi kết hợp với biến `errno`.
+
+#### 3.5.1. Các lỗi thường gặp
+
+Một số lỗi thường gặp khi sử dụng `shm_open()`:
+
+<div align="center">
+
+| Error |	Nguyên nhân |	Mô tả |
+|-|-|-|
+| `EACCES` |	Permission denied |	Không đủ quyền truy cập object hoặc namespace |
+| `EEXIST` |	Object already exists	| Object đã tồn tại khi sử dụng `O_CREAT | O_EXCL` |
+| `ENOENT` |	Object not found |	Object không tồn tại và không sử dụng `O_CREAT` |
+| `EINVAL` |	Invalid argument |	Tên hoặc tham số không hợp lệ |
+| `EMFILE` |	Too many open files	| Process đã đạt giới hạn file descriptor |
+| `ENFILE` |	File table overflow |	Hệ thống đã đạt giới hạn số lượng file đang mở |
+| `ENOMEM` |	Not enough memory |	Không đủ tài nguyên bộ nhớ để thực hiện thao tác |
+| `ENOSPC` |	No space left on device |	Không còn đủ dung lượng hoặc tài nguyên trên filesystem liên quan |
+
+</div>
+
+Các lỗi này không nhất thiết xuất hiện trong mọi trường hợp. Nguyên nhân cụ thể phụ thuộc vào tham số, trạng thái object và môi trường hệ thống.
+
+#### 3.5.3. Phân tích một số trường hợp lỗi
+
+- **A. `EEXIST` — Shared Memory Object đã tồn tại:** Ví dụ:
+
+  ```c
+  int fd = shm_open(
+      "/my_shared_memory",
+      O_CREAT | O_EXCL | O_RDWR,
+      0600
+  );
+  ```
+
+  Nếu `/my_shared_memory` đã tồn tại, lời gọi sẽ thất bại với `EEXIST`. Nguyên nhân nằm ở tổ hợp `O_CREAT | O_EXCL`. Ý nghĩa:
+  - O_CREAT: Yêu cầu tạo object nếu chưa tồn tại.
+  - O_EXCL: Yêu cầu thao tác tạo phải độc quyền, thất bại nếu object đã tồn tại.
+
+  Đây là cơ chế hữu ích để tránh vô tình mở và sử dụng một object cũ.
+- **B. `ENOENT` — Không tìm thấy Shared Memory Object:** Ví dụ:
+
+  ```c
+  int fd = shm_open(
+      "/nonexistent_object",
+      O_RDWR,
+      0
+  );
+  ```
+
+  Nếu object chưa tồn tại và không có `O_CREAT`, hệ thống không thể mở object đó. Kết quả `shm_open: No such file or directory`
+- **C. `EACCES` — Không đủ quyền truy cập:** Ví dụ, process cố gắng mở một object nhưng quyền truy cập của object hoặc quyền truy cập namespace không cho phép thao tác được yêu cầu. Trên Linux, quyền truy cập còn chịu ảnh hưởng của:
+  - File permission bits.
+  - User ID và Group ID.
+  - Umask khi tạo object.
+  - Các cơ chế kiểm soát truy cập bổ sung như ACL hoặc security policy.
+- **D. `EMFILE` — Đạt giới hạn File Descriptor:** Mỗi process có giới hạn số lượng file descriptor có thể mở đồng thời. Có thể kiểm tra giới hạn hiện tại bằng `ulimit -n`. Nếu process đã đạt giới hạn này, shm_open() có thể thất bại với EMFILE. Phân biệt:
+  - **EMFILE:** Giới hạn của process.
+  - **ENFILE:** Giới hạn file đang mở ở cấp hệ thống.
+
+  > Nó khác nhau ở ký tự chữ `M` và `N`
+
+#### 3.5.4. Xử lý lỗi bằng errno
+
+Có thể sử dụng `perror()` hoặc `strerror()` để hiển thị thông tin lỗi. Ví dụ sử dụng `strerror()`:
+
+```c
+#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+int main(void){
+    int fd = shm_open("/my_shared_memory", O_CREAT | O_EXCL | O_RDWR, 0600);
+
+    if (fd == -1) {
+        int err = errno;
+
+        fprintf(stderr, "shm_open failed: %s (errno=%d)\n", strerror(err), err);
+
+        return 1;
+    }
+
+    printf("FD: %d\n", fd);
+
+    close(fd);
+    shm_unlink("/my_shared_memory");
+
+    return 0;
+}
+```
+
+Ở đây, `int err = errno` lưu lại mã lỗi ngay sau khi `shm_open()` thất bại. Điều này giúp tránh trường hợp một lời gọi hàm khác làm thay đổi `errno` trước khi chương trình xử lý lỗi.
+
+#### 3.5.5. Error Handling khi nhiều process cùng tạo Shared Memory Object
+
+Một tình huống đáng chú ý trong IPC là nhiều process có thể cùng cố gắng tạo một Shared Memory Object. **Ví dụ:**
+
+```
+             Process A
+                 |
+                 | shm_open(O_CREAT | O_EXCL)
+                 |
+                 v
+          Shared Memory Name
+                 ^
+                 |
+                 | shm_open(O_CREAT | O_EXCL)
+                 |
+             Process B
+```
+
+Giả sử cả hai process thực hiện thao tác gần như đồng thời:
+- 1.Process A tạo object thành công.
+- 2.Process B thực hiện thao tác tạo với cùng tên.
+- 3.Process B nhận lỗi `EEXIST`.
+
+Đây không nhất thiết là lỗi nghiêm trọng. Nó có thể là kết quả bình thường của cơ chế tạo độc quyền. Process B có thể xử lý bằng cách mở lại object đã tồn tại:
+
+```c
+int fd = shm_open("/my_shared_memory", O_CREAT | O_EXCL | O_RDWR ,0600);
+
+if (fd == -1) {
+    if (errno == EEXIST) {
+        fd = shm_open("/my_shared_memory",O_RDWR,0);
+    }
+
+    if (fd == -1) {
+        perror("shm_open");
+        return 1;
+    }
+}
+```
+
+> [!NOTE]
+> **Tuy nhiên, cần chú ý:** việc mở lại thành công không đảm bảo object đã được process tạo trước đó khởi tạo hoàn chỉnh. Process mở object có thể nhìn thấy kích thước bằng 0 hoặc dữ liệu chưa sẵn sàng.
+
+Vì vậy, một hệ thống IPC thực tế cần có thêm cơ chế đồng bộ hóa và trạng thái khởi tạo.
+
+#### 3.5.6. Phân biệt lỗi của `shm_open()` với các API tiếp theo
+
+Không phải tất cả lỗi trong quá trình sử dụng POSIX Shared Memory đều xuất phát từ `shm_open()`. Mỗi API có cơ chế lỗi riêng:
+
+| API |	Giá trị lỗi |	Một số errno thường gặp |
+|-|-|-|
+| `shm_open()` |	`-1` |	`EEXIST`, `ENOENT`, `EACCES`, `EMFILE` |
+| `ftruncate()` |	`-1` |	`EBADF`, `EINVAL`, `EFBIG`, `ENOSPC` |
+| `mmap()` |	`MAP_FAILED` |	`EACCES`, `EBADF`, `EINVAL`, `ENOMEM` |
+| `munmap()` |	`-1`	| `EINVAL` |
+| `shm_unlink()` |	`-1`	| `EACCES`, `ENOENT` |
+
+**Ví dụ:** `shm_open()` có thể thành công nhưng `ftruncate()` vẫn thất bại nếu file descriptor không có quyền ghi hoặc filesystem không đủ tài nguyên. Do đó, cần kiểm tra giá trị trả về của từng API riêng biệt.
+
 ### 3.6. Phân tích System Call và Kernel implementation
 
 ### 5.5. Demand Paging
