@@ -64,7 +64,12 @@
     - [3.4.3. File Descriptor được sử dụng như thế nào?](#343-file-descriptor-được-sử-dụng-như-thế-nào)
     - [3.4.4. close(fd) có làm mất Shared Memory Mapping không?](#344-closefd-có-làm-mất-shared-memory-mapping-không)
     - [3.4.5. Cờ `FD_CLOEXEC`](#345-cờ-fd_cloexec)
-  - 3.5. Error handling
+  - [3.5. Error handling](#35-error-handling)
+    - [3.5.1. Các lỗi thường gặp](#351-các-lỗi-thường-gặp)
+    - [3.5.2. Phân tích một số trường hợp lỗi](#352-phân-tích-một-số-trường-hợp-lỗi)
+    - [3.5.3. Xử lý lỗi bằng `errno`](#353-xử-lý-lỗi-bằng-errno)
+    - [3.5.4. Error Handling khi nhiều process cùng tạo Shared Memory Object](#354-error-handling-khi-nhiều-process-cùng-tạo-shared-memory-object)
+    - [3.5.5. Phân biệt lỗi của `shm_open()` với các API tiếp theo](#355-phân-biệt-lỗi-của-shm_open-với-các-api-tiếp-theo)
   - 3.6. Phân tích System Call và Kernel implementation
 - 4.`ftruncate()`
   - 4.1. Function prototype
@@ -256,14 +261,7 @@ Có thể hiểu rằng User Space chịu trách nhiệm đưa ra các yêu cầ
 
   ftruncate(fd, 4096);
 
-  void *ptr = mmap(
-      NULL,
-      4096,
-      PROT_READ | PROT_WRITE,
-      MAP_SHARED,
-      fd,
-      0
-  );
+  void *ptr = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
   ```
 
   Trong đoạn chương trình trên:
@@ -304,14 +302,7 @@ Có thể hiểu rằng User Space chịu trách nhiệm đưa ra các yêu cầ
 - **d. Sử dụng Shared Memory sau khi Mapping:** Sau khi `mmap()` thành công, chương trình nhận được một Virtual Address trỏ đến vùng nhớ đã ánh xạ. **Ví dụ:**
 
   ```c
-  char *ptr = mmap(
-      NULL,
-      4096,
-      PROT_READ | PROT_WRITE,
-      MAP_SHARED,
-      fd,
-      0
-  );
+  char *ptr = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
   
   if (ptr == MAP_FAILED) {
       perror("mmap");
@@ -602,11 +593,7 @@ Hai VMA thuộc hai tiến trình khác nhau, nhưng chúng có thể cùng tham
 Trong POSIX Shared Memory, Shared Memory Object là đối tượng trung tâm liên kết các thao tác `shm_open()`, `ftruncate()`, `mmap()` và `shm_unlink()`. Để hiểu rõ bản chất, cần phân biệt rằng Shared Memory Object không phải là một con trỏ bộ nhớ, cũng không phải một vùng Virtual Address cố định. Nó là một đối tượng có danh tính, metadata, kích thước và nội dung dữ liệu được quản lý thông qua cơ chế của hệ điều hành. Trên Linux, POSIX Shared Memory thường được triển khai thông qua filesystem `tmpfs`, với mount point mặc định là `/dev/shm`. **Ví dụ**, khi một chương trình gọi:
 
 ```c
-int fd = shm_open(
-    "/my_shm",
-    O_CREAT | O_RDWR,
-    0666
-);
+int fd = shm_open("/my_shm", O_CREAT | O_RDWR, 0666);
 ```
 
 Linux sẽ tìm kiếm hoặc tạo một Shared Memory Object có tên `/my_shm`. Trên Linux, object này thường tương ứng với một filesystem object tại `/dev/shm/my_shm`. Sau khi tạo thành công, chương trình nhận được một File Descriptor (fd) để tham chiếu đến object.
@@ -723,21 +710,13 @@ Các tên trên tương ứng với những filesystem object trong `tmpfs`. Ch�
 Process A:
 
 ```c
-int fd = shm_open(
-    "/shared_buffer",
-    O_CREAT | O_RDWR,
-    0666
-);
+int fd = shm_open("/shared_buffer", O_CREAT | O_RDWR, 0666);
 ```
 
 Process B:
 
 ```c
-int fd = shm_open(
-    "/shared_buffer",
-    O_RDWR,
-    0666
-);
+int fd = shm_open("/shared_buffer", O_RDWR, 0666);
 ```
 
 Nếu cả hai process nhìn thấy cùng một POSIX Shared Memory namespace và object vẫn tồn tại, chúng có thể mở cùng một object. **Mô hình:**
@@ -790,11 +769,7 @@ int fd = shm_open(
 **Trường hợp 2:** Sử dụng `O_CREAT | O_EXCL`:
 
 ```c
-int fd = shm_open(
-    "/shared_buffer",
-    O_CREAT | O_EXCL | O_RDWR,
-    0666
-);
+int fd = shm_open("/shared_buffer",O_CREAT | O_EXCL | O_RDWR, 0666);
 ```
 
 - **Nếu object chưa tồn tại:** tạo object mới.
@@ -807,27 +782,13 @@ Cơ chế này hữu ích khi một process cần đảm bảo rằng nó là pr
 Tên của Shared Memory Object có vòng đời riêng, không đồng nhất với vòng đời của file descriptor hay memory mapping. **Ví dụ:**
 
 ```c
-int fd = shm_open(
-    "/shared_buffer",
-    O_CREAT | O_RDWR,
-    0666
-);
+int fd = shm_open("/shared_buffer", O_CREAT | O_RDWR, 0666);
 ```
 
-Sau khi tạo object, process có thể thực hiện `ftruncate(fd, 4096);`
-
-
-Tiếp theo, ánh xạ object vào Virtual Address Space:
+Sau khi tạo object, process có thể thực hiện `ftruncate(fd, 4096);`. Tiếp theo, ánh xạ object vào Virtual Address Space:
 
 ```c
-void *ptr = mmap(
-    NULL,
-    4096,
-    PROT_READ | PROT_WRITE,
-    MAP_SHARED,
-    fd,
-    0
-);
+void *ptr = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 ```
 
 Sau đó, process có thể xóa tên object `shm_unlink("/shared_buffer");`. Điều này không đồng nghĩa với việc vùng nhớ đã được ánh xạ lập tức biến mất.
@@ -852,11 +813,7 @@ Sau khi `shm_unlink()` thành công, process khác không thể mở object bằ
 Khi một process gọi `shm_open()` để tạo hoặc mở một POSIX Shared Memory Object, nếu thao tác thành công, kernel trả về một file descriptor (FD). File descriptor là một số nguyên không âm, được sử dụng làm định danh cho một tài nguyên đang được process mở. **Ví dụ:**
 
 ```c
-int fd = shm_open(
-    "/shared_buffer",
-    O_CREAT | O_RDWR,
-    0666
-);
+int fd = shm_open("/shared_buffer", O_CREAT | O_RDWR, 0666);
 ```
 
 Giá trị fd có thể là `3`, `4`, `5` hoặc một số nguyên khác tùy thuộc vào những file descriptor mà process đang sử dụng. Trong Linux, ba file descriptor mặc định thường là:
@@ -962,19 +919,10 @@ Một Shared Memory Object có thể được nhiều process mở đồng thờ
 
 ```c
 // Process A
-int fd_a = shm_open(
-    "/shared_buffer",
-    O_CREAT | O_RDWR,
-    0666
-);
-
+int fd_a = shm_open("/shared_buffer",O_CREAT | O_RDWR, 0666);
 
 // Process B
-int fd_b = shm_open(
-    "/shared_buffer",
-    O_RDWR,
-    0666
-);
+int fd_b = shm_open("/shared_buffer", O_RDWR, 0666);
 ```
 
 Giả sử hai process nhận được:
@@ -1028,22 +976,11 @@ Trong trường hợp hai process gọi `shm_open()` độc lập, mỗi lần m
 Hàm `close()` dùng để đóng một file descriptor. **Ví dụ** `close(fd);`. Khi gọi `close(fd)`, process yêu cầu kernel giải phóng `FD` tương ứng khỏi file descriptor table. Tuy nhiên, điều này không đồng nghĩa với việc Shared Memory Object bị xóa. **Ví dụ:**
 
 ```c
-int fd = shm_open(
-    "/shared_buffer",
-    O_CREAT | O_RDWR,
-    0666
-);
+int fd = shm_open("/shared_buffer", O_CREAT | O_RDWR, 0666);
 
 ftruncate(fd, 4096);
 
-void *ptr = mmap(
-    NULL,
-    4096,
-    PROT_READ | PROT_WRITE,
-    MAP_SHARED,
-    fd,
-    0
-);
+void *ptr = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 
 close(fd);
 ```
@@ -1150,11 +1087,7 @@ Hai cơ chế này giúp hiểu sâu hơn về cách Linux quản lý `FD`.
 - **A. `fork()`:** Khi process gọi `fork()`, process con được tạo ra với một bản sao của file descriptor table. **Ví dụ:**
 
   ```c
-  int fd = shm_open(
-      "/shared_buffer",
-      O_CREAT | O_RDWR,
-      0666
-  );
+  int fd = shm_open("/shared_buffer", O_CREAT | O_RDWR, 0666);
   
   pid_t pid = fork();
   ```
@@ -1192,11 +1125,7 @@ Hai cơ chế này giúp hiểu sâu hơn về cách Linux quản lý `FD`.
 - **B. `dup()`:** Hàm `dup()` tạo một file descriptor mới tham chiếu tới cùng open file description với `FD` ban đầu. **Ví dụ:**
 
   ```c
-  int fd1 = shm_open(
-      "/shared_buffer",
-      O_CREAT | O_RDWR,
-      0666
-  );
+  int fd1 = shm_open("/shared_buffer", O_CREAT | O_RDWR, 0666);
 
   int fd2 = dup(fd1);
   ```
@@ -1248,14 +1177,7 @@ Virtual Memory Area (VMA) là một vùng địa chỉ liên tục trong Virtual
 **Ví dụ**, khi process gọi:
 
 ```c
-void *ptr = mmap(
-    NULL,
-    4096,
-    PROT_READ | PROT_WRITE,
-    MAP_SHARED,
-    fd,
-    0
-);
+void *ptr = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 ```
 
 Kernel tạo một memory mapping tương ứng trong Virtual Address Space của process. Mapping này được biểu diễn bằng một VMA hoặc được kết hợp với một VMA hiện có nếu các điều kiện cho phép. **Ví dụ minh họa:**
@@ -1455,15 +1377,8 @@ Khi Process A ghi dữ liệu vào vùng nhớ, Process B có thể quan sát đ
   Nhờ liên kết này, kernel có thể xác định backing object mà mapping đang tham chiếu tới.
 - **B. `vm_pgoff`:** `unsigned long vm_pgoff;`. Trường này biểu diễn offset của mapping bên trong backing object, tính theo đơn vị page. **Ví dụ:**
 
-  ```
-  mmap(
-      NULL,
-      4096,
-      PROT_READ | PROT_WRITE,
-      MAP_SHARED,
-      fd,
-      4096
-  );
+  ```c
+  mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED,fd, 4096);
   ```
 
   Giả sử page size là 4096 bytes:
@@ -1508,23 +1423,9 @@ Khi Process A ghi dữ liệu vào vùng nhớ, Process B có thể quan sát đ
 Có. Một Shared Memory Object không bị giới hạn chỉ có một mapping trong một process. **Ví dụ**, cùng một process có thể ánh xạ cùng object hai lần:
 
 ```c
-void *map_a = mmap(
-    NULL,
-    4096,
-    PROT_READ | PROT_WRITE,
-    MAP_SHARED,
-    fd,
-    0
-);
+void *map_a = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 
-void *map_b = mmap(
-    NULL,
-    4096,
-    PROT_READ | PROT_WRITE,
-    MAP_SHARED,
-    fd,
-    0
-);
+void *map_b = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 ```
 
 Nếu cả hai lời gọi thành công, process có hai mapping riêng biệt.
@@ -1621,22 +1522,11 @@ Nếu Process B vẫn đang mapping object, việc Process A gọi `munmap()` kh
 Backing Storage (Внешнее хранилище) là nguồn lưu trữ hoặc đối tượng đứng phía sau một memory mapping (отображение в память), cung cấp nội dung dữ liệu mà Virtual Memory Mapping đại diện. Khi một process sử dụng `mmap()` để ánh xạ một Shared Memory Object, vùng địa chỉ ảo được tạo ra không tự chứa toàn bộ dữ liệu. Thay vào đó, mapping được liên kết với một backing object. Đối với POSIX Shared Memory trên Linux, backing object thông thường được triển khai thông qua `tmpfs (shmem)`, thường được mount tại `/dev/shm`. **Ví dụ:**
 
 ```c
-int fd = shm_open(
-    "/shared_buffer",
-    O_CREAT | O_RDWR,
-    0666
-);
+int fd = shm_open("/shared_buffer", O_CREAT | O_RDWR, 0666);
 
 ftruncate(fd, 8192);
 
-void *ptr = mmap(
-    NULL,
-    8192,
-    PROT_READ | PROT_WRITE,
-    MAP_SHARED,
-    fd,
-    0
-);
+void *ptr = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 ```
 
 Trong ví dụ này:
@@ -1867,14 +1757,7 @@ Ví dụ:
 ```c
 ftruncate(fd, 16384);
 
-void *ptr = mmap(
-    NULL,
-    16384,
-    PROT_READ | PROT_WRITE,
-    MAP_SHARED,
-    fd,
-    0
-);
+void *ptr = mmap(NULL, 16384, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 ```
 
 Giả sử hệ thống sử dụng base page 4096 bytes. Object có kích thước `16384 / 4096 = 4 pages`. Sau khi `mmap()` thành công, kernel đã thiết lập memory mapping. Tuy nhiên, các trang dữ liệu có thể chưa được cấp phát vật lý. Khi process truy cập một địa chỉ thuộc mapping, CPU có thể phát sinh Page Fault nếu Page Table chưa có mapping hợp lệ cho địa chỉ đó. Linux xử lý Page Fault và tìm cách lấy hoặc tạo trang backing tương ứng. Quy trình khái quát:
@@ -1964,14 +1847,7 @@ int fd_b = shm_open("/shared_buffer", O_RDWR);
 Cả hai process đều gọi:
 
 ```c
-mmap(
-    NULL,
-    4096,
-    PROT_READ | PROT_WRITE,
-    MAP_SHARED,
-    fd,
-    0
-);
+mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 ```
 
 Sau khi các trang tương ứng được fault-in, hai mapping có thể cùng tham chiếu đến một backing page.
@@ -2119,15 +1995,10 @@ Không phải mọi Page Fault đều dẫn đến đọc dữ liệu từ swap.
 #include <sys/mman.h>
 #include <sys/stat.h>
 
-int main(void)
-{
+int main(void){
     const char *name = "/shm_research";
 
-    int fd = shm_open(
-        name,
-        O_CREAT | O_RDWR,
-        0600
-    );
+    int fd = shm_open(name, O_CREAT | O_RDWR, 0600);
 
     if (fd == -1) {
         perror("shm_open");
@@ -2141,14 +2012,7 @@ int main(void)
         return 1;
     }
 
-    char *ptr = mmap(
-        NULL,
-        16384,
-        PROT_READ | PROT_WRITE,
-        MAP_SHARED,
-        fd,
-        0
-    );
+    char *ptr = mmap(NULL, 16384, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 
     if (ptr == MAP_FAILED) {
         perror("mmap");
@@ -2268,11 +2132,7 @@ Giá trị trả về:
 **Ví dụ:**
 
 ```c
-int fd = shm_open(
-    "/shared_buffer",
-    O_CREAT | O_RDWR,
-    0600
-);
+int fd = shm_open("/shared_buffer",O_CREAT | O_RDWR, 0600);
 
 if (fd == -1) {
     perror("shm_open");
@@ -2310,31 +2170,19 @@ Nếu object chưa tồn tại, `O_CREAT` yêu cầu tạo mới. Nếu object �
   Chỉ mở object đã tồn tại:
 
   ```c
-  int fd = shm_open(
-    "/my_shm",
-    O_RDWR,
-    0
-  );
+  int fd = shm_open("/my_shm",O_RDWR, 0);
   ```
 
   Tạo mới nếu chưa tồn tại:
 
   ```c
-  int fd = shm_open(
-    "/my_shm",
-    O_CREAT | O_RDWR,
-    0600
-  );
+  int fd = shm_open("/my_shm", O_CREAT | O_RDWR, 0600);
   ```
 
   Bắt buộc tạo object mới:
 
   ```c
-  int fd = shm_open(
-    "/my_shm",
-    O_CREAT | O_EXCL | O_RDWR,
-    0600
-  );
+  int fd = shm_open("/my_shm", O_CREAT | O_EXCL | O_RDWR,0600);
   ```
 
   Nếu `/my_shm` đã tồn tại, trường hợp cuối thất bại với `EEXIST`
@@ -2377,11 +2225,7 @@ Nếu object chưa tồn tại, `O_CREAT` yêu cầu tạo mới. Nếu object �
 Khi một process gọi `shm_open()` với cờ `O_CREAT`, hệ thống sẽ yêu cầu tạo Shared Memory Object nếu object có tên tương ứng chưa tồn tại. **Ví dụ:**
 
 ```c
-int fd = shm_open(
-    "/my_shared_memory",
-    O_CREAT | O_RDWR,
-    0600
-);
+int fd = shm_open("/my_shared_memory", O_CREAT | O_RDWR, 0600);
 ```
 
 Quá trình khái quát:
@@ -2512,11 +2356,7 @@ Các giá trị trả về được trình bày như sau:
 **Ví dụ:**
 
 ```c
-int fd = shm_open(
-    "/my_shared_memory",
-    O_CREAT | O_RDWR,
-    0600
-);
+int fd = shm_open("/my_shared_memory",O_CREAT | O_RDWR, 0600);
 
 if (fd == -1) {
     perror("shm_open");
@@ -2591,13 +2431,8 @@ Sau khi nhận FD, process có thể truyền nó cho các API khác.
 #include <sys/stat.h>
 #include <unistd.h>
 
-int main(void)
-{
-    int fd = shm_open(
-        "/my_shared_memory",
-        O_CREAT | O_RDWR,
-        0600
-    );
+int main(void){
+    int fd = shm_open("/my_shared_memory",O_CREAT | O_RDWR, 0600);
 
     if (fd == -1) {
         perror("shm_open");
@@ -2623,18 +2458,10 @@ int main(void)
     }
 
     printf("FD: %d\n", fd);
-    printf("Object size: %lld bytes\n",
-           (long long)st.st_size);
+    printf("Object size: %lld bytes\n", (long long)st.st_size);
 
     /* Ánh xạ Shared Memory Object */
-    void *ptr = mmap(
-        NULL,
-        4096,
-        PROT_READ | PROT_WRITE,
-        MAP_SHARED,
-        fd,
-        0
-    );
+    void *ptr = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 
     if (ptr == MAP_FAILED) {
         perror("mmap");
@@ -2709,13 +2536,8 @@ Một đặc điểm đáng chú ý của `shm_open()` là file descriptor đư�
 #include <fcntl.h>
 #include <sys/mman.h>
 
-int main(void)
-{
-    int fd = shm_open(
-        "/my_shared_memory",
-        O_CREAT | O_RDWR,
-        0600
-    );
+int main(void){
+    int fd = shm_open("/my_shared_memory", O_CREAT | O_RDWR, 0600);
 
     if (fd == -1) {
         perror("shm_open");
@@ -2779,7 +2601,7 @@ Một số lỗi thường gặp khi sử dụng `shm_open()`:
 
 Các lỗi này không nhất thiết xuất hiện trong mọi trường hợp. Nguyên nhân cụ thể phụ thuộc vào tham số, trạng thái object và môi trường hệ thống.
 
-#### 3.5.3. Phân tích một số trường hợp lỗi
+#### 3.5.2. Phân tích một số trường hợp lỗi
 
 - **A. `EEXIST` — Shared Memory Object đã tồn tại:** Ví dụ:
 
@@ -2818,7 +2640,7 @@ Các lỗi này không nhất thiết xuất hiện trong mọi trường hợp.
 
   > Nó khác nhau ở ký tự chữ `M` và `N`
 
-#### 3.5.4. Xử lý lỗi bằng errno
+#### 3.5.3. Xử lý lỗi bằng `errno`
 
 Có thể sử dụng `perror()` hoặc `strerror()` để hiển thị thông tin lỗi. Ví dụ sử dụng `strerror()`:
 
@@ -2852,7 +2674,7 @@ int main(void){
 
 Ở đây, `int err = errno` lưu lại mã lỗi ngay sau khi `shm_open()` thất bại. Điều này giúp tránh trường hợp một lời gọi hàm khác làm thay đổi `errno` trước khi chương trình xử lý lỗi.
 
-#### 3.5.5. Error Handling khi nhiều process cùng tạo Shared Memory Object
+#### 3.5.4. Error Handling khi nhiều process cùng tạo Shared Memory Object
 
 Một tình huống đáng chú ý trong IPC là nhiều process có thể cùng cố gắng tạo một Shared Memory Object. **Ví dụ:**
 
@@ -2897,9 +2719,11 @@ if (fd == -1) {
 
 Vì vậy, một hệ thống IPC thực tế cần có thêm cơ chế đồng bộ hóa và trạng thái khởi tạo.
 
-#### 3.5.6. Phân biệt lỗi của `shm_open()` với các API tiếp theo
+#### 3.5.5. Phân biệt lỗi của `shm_open()` với các API tiếp theo
 
 Không phải tất cả lỗi trong quá trình sử dụng POSIX Shared Memory đều xuất phát từ `shm_open()`. Mỗi API có cơ chế lỗi riêng:
+
+<div align="center">
 
 | API |	Giá trị lỗi |	Một số errno thường gặp |
 |-|-|-|
@@ -2909,9 +2733,384 @@ Không phải tất cả lỗi trong quá trình sử dụng POSIX Shared Memory
 | `munmap()` |	`-1`	| `EINVAL` |
 | `shm_unlink()` |	`-1`	| `EACCES`, `ENOENT` |
 
+</div>
+
 **Ví dụ:** `shm_open()` có thể thành công nhưng `ftruncate()` vẫn thất bại nếu file descriptor không có quyền ghi hoặc filesystem không đủ tài nguyên. Do đó, cần kiểm tra giá trị trả về của từng API riêng biệt.
 
 ### 3.6. Phân tích System Call và Kernel implementation
+
+Để hiểu `shm_open()` hoạt động như thế nào bên trong Linux, cần phân biệt ba tầng kiến trúc:
+
+1. **POSIX API:** Giao diện mà chương trình C sử dụng.
+2. **C Library:** Triển khai API và chuyển yêu cầu xuống Kernel thông qua các system call thích hợp.
+3. **Linux Kernel:** Xử lý filesystem operation, tìm kiếm hoặc tạo Shared Memory Object và cấp phát File Descriptor cho process.
+
+> [!IMPORTANT]
+> **Một điểm quan trọng:** Linux không có system call riêng mang tên `shm_open`. Trên Linux, glibc thường triển khai `shm_open()` thông qua các thao tác filesystem, điển hình là `openat()`.
+
+Điều này có nghĩa là khi nghiên cứu `shm_open()`, không nên chỉ tìm một hàm `sys_shm_open()` trong mã nguồn Kernel. Cần theo dõi đường đi từ POSIX API đến system call thực tế rồi tiếp tục xuống VFS và `tmpfs`/`shmem`.
+
+#### 3.6.1. Tổng quan kiến trúc thực thi
+
+Luồng xử lý khái quát trên Linux:
+
+```
+             User Space
+    +---------------------------+
+    |       Application         |
+    |                           |
+    |       shm_open()          |
+    +-------------+-------------+
+                  |
+                  v
+    +---------------------------+
+    |       glibc               |
+    |                           |
+    |   shm_open() wrapper      |
+    |                           |
+    |   openat()                |
+    +-------------+-------------+
+                  |
+           System Call
+                  |
+==================|==================
+                  |
+             Kernel Space
+                  |
+                  v
+    +---------------------------+
+    |       System Call         |
+    |       openat()            |
+    +-------------+-------------+
+                  |
+                  v
+    +---------------------------+
+    |       VFS                 |
+    |                           |
+    |   Pathname Lookup         |
+    |   Permission Checking     |
+    |   File Creation / Opening |
+    +-------------+-------------+
+                  |
+                  v
+    +---------------------------+
+    |       tmpfs / shmem       |
+    |                           |
+    |   Shared Memory Object    |
+    |   Inode                   |
+    +-------------+-------------+
+                  |
+                  v
+    +---------------------------+
+    |       File Descriptor     |
+    |       Installation        |
+    +-------------+-------------+
+                  |
+                  v
+              User Space
+                  |
+                  v
+             Return FD
+```
+
+Đây là sơ đồ kiến trúc khái quát, không phải call graph chính xác của mọi phiên bản Linux hoặc mọi libc.
+
+#### 3.6.2. Tầng User Space — glibc implementation
+
+Khi chương trình gọi:
+
+```c
+int fd = shm_open("/my_shared_memory", O_CREAT | O_RDWR, 0600);
+```
+
+Chương trình thực chất gọi một hàm thuộc thư viện C. Trên Linux, glibc triển khai POSIX Shared Memory dựa trên filesystem. Với cấu hình thông thường, Shared Memory Object được truy cập thông qua namespace tương ứng với `/dev/shm`. Một đường đi điển hình:
+
+```
+Application
+    |
+    v
+shm_open()
+    |
+    v
+glibc implementation
+    |
+    v
+openat()
+    |
+    v
+Kernel
+```
+
+Có hai điểm cần phân biệt:
+- `shm_open()` là API POSIX được cung cấp bởi thư viện C.
+- `openat()` là system call Linux được sử dụng để thực hiện thao tác mở hoặc tạo filesystem object.
+
+Tên system call thực tế có thể khác tùy phiên bản libc, hệ điều hành và kiến trúc. Vì vậy, cần dùng `strace` để xác nhận thay vì giả định mọi môi trường đều có cùng đường đi.
+
+#### 3.6.3. Tầng System Call — `openat()`
+
+`openat()` là system call cho phép process mở hoặc tạo file dựa trên một directory file descriptor và pathname tương ứng. Prototype ở cấp API:
+
+```c
+int openat(int dirfd, const char *pathname, int flags, mode_t mode);
+```
+
+Trong quá trình triển khai `shm_open()`, một lời gọi điển hình có thể tương tự:
+
+```c
+openat(AT_FDCWD, "/dev/shm/my_shared_memory", O_RDWR | O_CREAT, 0600);
+```
+
+Ý nghĩa:
+
+<div align="center">
+
+| Tham số    | Ý nghĩa                                                                     |
+| ---------- | --------------------------------------------------------------------------- |
+| `AT_FDCWD` | Sử dụng current working directory làm điểm tham chiếu cho relative pathname |
+| `pathname` | Đường dẫn đến Shared Memory Object                                          |
+| `flags`    | Các cờ xác định hành vi mở hoặc tạo object                                  |
+| `mode`     | Permission bits khi tạo object mới                                          |
+
+</div>
+
+Trong trường hợp này, pathname là absolute path nên `AT_FDCWD` không ảnh hưởng đến cách phân giải đường dẫn. Một số cờ bổ sung như `O_NOFOLLOW` hoặc `O_CLOEXEC` có thể xuất hiện trong lời gọi thực tế do implementation sử dụng. Đặc biệt, `shm_open()` phải đảm bảo descriptor trả về có `FD_CLOEXEC` theo yêu cầu của POSIX. Không nên nhầm điều này với việc bắt buộc ứng dụng truyền `O_CLOEXEC` vào `shm_open()`.
+
+#### 3.6.4. Tầng VFS — Pathname Lookup và Object Creation
+
+Sau khi Kernel nhận system call `openat()`, quá trình xử lý chuyển sang Virtual File System (VFS). VFS là lớp trung gian cung cấp giao diện thống nhất để Kernel thao tác với nhiều filesystem khác nhau, chẳng hạn `ext4`, `XFS`, `tmpfs`. Đối với POSIX Shared Memory trên Linux, `/dev/shm` thường được mount bằng `tmpfs`. Vì vậy, khi glibc chuyển tên Shared Memory Object thành pathname tương ứng, VFS sẽ phân giải pathname đó trong filesystem này. Có thể chia quá trình xử lý thành các bước:
+
+- **Bước 1 — Pathname resolution :** Kernel phân giải pathname, xác định các thành phần thư mục và đối tượng cuối cùng. Ví dụ:
+
+  ```
+  /dev/shm/my_shared_memory
+      |
+      +-- /
+      |
+      +-- dev/
+      |
+      +-- shm/
+      |
+      +-- my_shared_memory
+  ```
+
+- **Bước 2 — Kiểm tra object :** Kernel xác định object đã tồn tại hay chưa và xử lý theo các flags được truyền vào. Ví dụ:
+
+  <div align="center">
+
+  | Flags                      | Hành vi                        |
+  | -------------------------- | ------------------------------ |
+  | `O_CREAT`                  | Tạo object nếu chưa tồn tại    |
+  | `O_EXCL` kết hợp `O_CREAT` | Thất bại nếu object đã tồn tại |
+  | `O_RDONLY`                 | Mở với quyền đọc               |
+  | `O_RDWR`                   | Mở với quyền đọc và ghi        |
+
+  </div>
+
+- **Bước 3 — Permission checking :** Kernel kiểm tra quyền truy cập dựa trên credentials của process, permission bits và các cơ chế kiểm soát truy cập liên quan.
+
+- **Bước 4 — Filesystem operation :** Nếu cần tạo object mới, VFS phối hợp với filesystem tương ứng để thực hiện thao tác tạo. Trong trường hợp `/dev/shm`, filesystem thường là `tmpfs`/`shmem`. Sau khi hoàn tất, Kernel có thể tiếp tục tạo một đối tượng `struct file` đại diện cho lần mở đó.
+
+#### 3.6.5. `struct inode`, `struct dentry` và `struct file`
+
+Đây là ba cấu trúc quan trọng khi nghiên cứu quá trình mở một Shared Memory Object trên Linux.
+
+<div align="center">
+
+| Cấu trúc        | Vai trò                                                                                |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `struct dentry` | Đại diện cho một thành phần tên trong namespace của filesystem, liên kết tên với inode |
+| `struct inode`  | Đại diện cho filesystem object và metadata của nó                                      |
+| `struct file`   | Đại diện cho một open file description, lưu trạng thái của một lần mở object           |
+
+</div>
+
+Quan hệ khái quát:
+
+```
+             Pathname
+                 |
+                 v
+             struct dentry
+                 |
+                 v
+             struct inode
+                 ^
+                 |
+             struct file
+                 |
+                 v
+          File Descriptor
+```
+
+Cần hiểu chính xác:
+
+- `dentry` liên quan đến việc tra cứu và quản lý tên trong filesystem.
+- `inode` đại diện cho object, chứa metadata như kích thước, quyền truy cập và các thông tin filesystem khác.
+- `struct file` đại diện cho trạng thái của một lần mở object.
+- File Descriptor là số nguyên trong bảng FD của process, tham chiếu đến `struct file`.
+
+Một Shared Memory Object có thể được mở nhiều lần. Khi đó, các lần mở độc lập có thể có các `struct file` riêng nhưng vẫn tham chiếu đến cùng filesystem object.
+
+#### 3.6.6. Cấp phát và cài đặt File Descriptor
+
+Sau khi Kernel mở object thành công, nó cần cung cấp một File Descriptor cho process. Trong mã nguồn Linux, có thể nghiên cứu quá trình này tại `fs/open.c`. Một số hàm và cơ chế đáng chú ý:
+
+<div align="center">
+
+| Hàm / cơ chế                           | Vai trò                                                     |
+| -------------------------------------- | ----------------------------------------------------------- |
+| `do_sys_openat2()`                     | Xử lý phần lớn công việc chung của đường đi `open`/`openat` |
+| `get_unused_fd_flags()`                | Tìm một FD chưa được sử dụng                                |
+| `do_filp_open()` hoặc `do_file_open()` | Thực hiện quá trình mở file thông qua VFS                   |
+| `fd_install()` hoặc cơ chế `FD_ADD`    | Cài đặt file vào bảng FD của process                        |
+
+</div>
+
+Tên hàm và cách tổ chức có thể thay đổi giữa các phiên bản Kernel. Luồng khái quát:
+
+```
+openat()
+   |
+   v
+do_sys_open()
+   |
+   v
+do_sys_openat2()
+   |
+   +------------------------+
+   |                        |
+   v                        v
+get_unused_fd_flags()   do_filp_open()
+   |                        |
+   |                        v
+   |                   VFS Path Lookup
+   |                        |
+   |                        v
+   |                   Open File Object
+   |                        |
+   +-----------+------------+
+               |
+               v
+           fd_install()
+               |
+               v
+       File Descriptor Table
+               |
+               v
+          Return FD
+```
+
+Đây là phần giải thích vì sao `shm_open()` trả về một số nguyên như `3`, `4` hoặc `5`, thay vì trả về một con trỏ đến object. Kernel không trả địa chỉ của `struct file` cho chương trình. Nó cài đặt tham chiếu vào bảng FD và trả về một chỉ số tương ứng. Cấu trúc xử lý này có thể được đối chiếu trong mã nguồn `fs/open.c`.
+
+#### 3.6.7. Vai trò của `tmpfs` / `shmem` trong Kernel
+
+Sau khi VFS xác định filesystem chứa object, thao tác tạo hoặc mở được thực hiện thông qua các filesystem operation tương ứng. Trên Linux, POSIX Shared Memory thường sử dụng một filesystem `tmpfs` riêng được mount tại `/dev/shm`. Một số thành phần liên quan:
+
+<div align="center">
+
+| Thành phần      | Vai trò                                                              |
+| --------------- | -------------------------------------------------------------------- |
+| `tmpfs`         | Filesystem thường được sử dụng để lưu trữ POSIX Shared Memory Object |
+| `shmem`         | Cơ chế triển khai shared memory của Linux, gắn với tmpfs             |
+| `inode`         | Đại diện cho object và metadata                                      |
+| `address_space` | Quản lý các trang dữ liệu backing cho object                         |
+| `folio`         | Đơn vị quản lý một hoặc nhiều trang bộ nhớ trong Memory Management   |
+
+</div>
+
+> [!NOTE]
+> **Một điểm cần phân biệt:** Tạo Shared Memory Object không đồng nghĩa với việc Kernel lập tức cấp phát toàn bộ physical memory cho `object.s`
+
+Ví dụ, sau khi gọi:
+
+```c
+int fd = shm_open("/my_shared_memory", O_CREAT | O_RDWR, 0600);
+```
+
+Object đã tồn tại, nhưng kích thước ban đầu là 0 byte. Sau đó, `ftruncate()` mới thiết lập kích thước logic của object. Các trang backing memory có thể được cấp phát khi dữ liệu thực sự được truy cập, tùy theo cơ chế quản lý bộ nhớ của Kernel.
+
+Do đó, cần phân biệt:
+
+- Object creation.
+- Object sizing.
+- Memory mapping.
+- Physical page allocation.
+
+Đây là bốn khái niệm có liên quan nhưng không đồng nhất.
+
+#### 3.6.8. Quan sát System Call bằng `strace`
+
+Thay vì chỉ đọc lý thuyết, có thể quan sát trực tiếp quá trình `shm_open()` thực hiện system call nào.
+
+Tạo một chương trình đơn giản:
+
+```
+#include <stdio.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+int main(void){
+    int fd = shm_open("/shm_kernel_research", O_CREAT | O_EXCL | O_RDWR, 0600);
+
+    if (fd == -1) {
+        perror("shm_open");
+        return 1;
+    }
+
+    printf("FD: %d\n", fd);
+
+    getchar();
+
+    close(fd);
+    shm_unlink("/shm_kernel_research");
+
+    return 0;
+}
+```
+
+> Nó chỉ là việc tạo, thực thi và ghi một Shared memory object tại `/dev/shm`, đóng object đó lại thôi. Còn đa phần là in lỗi và thông tin
+
+Biên dịch:
+
+```
+gcc shm_test.c -o shm_test
+```
+
+Theo dõi:
+
+```
+strace -f -e trace=open,openat,fcntl,close,unlink,unlinkat ./shm_test
+```
+
+Một kết quả có thể như sau:
+
+<p align="center">
+<img src="image/image5.png" alt="strace">
+</p>
+
+Các syscall và flags cụ thể phụ thuộc vào phiên bản libc và implementation.
+
+Phân tích:
+
+<div align="center">
+
+| Thành phần     | Ý nghĩa                                                          |
+| -------------- | ---------------------------------------------------------------- |
+| `openat()`     | Mở hoặc tạo filesystem object                                    |
+| `/dev/shm/...` | Pathname mà implementation sử dụng trên Linux thông thường       |
+| `O_CREAT`      | Yêu cầu tạo object nếu chưa tồn tại                              |
+| `O_EXCL`       | Không cho phép mở object đã tồn tại trong thao tác tạo độc quyền |
+| `0600`         | Permission bits khi tạo object                                   |
+| `= 3`          | File Descriptor được trả về                                      |
+
+</div>
+
+Nếu thấy `fcntl()` xuất hiện, cần kiểm tra đối số để xác định nó đang đọc hay thiết lập descriptor flags. Một số implementation thiết lập `FD_CLOEXEC` thông qua cơ chế này; implementation khác có thể xử lý theo cách khác.
+
+> [!IMPORTANT]
+> Điểm quan trọng của thí nghiệm: `strace` cho phép xác định system call thực tế được thực thi, thay vì suy luận rằng tồn tại một system call riêng tên `shm_open`.
 
 ### 5.5. Demand Paging
 
