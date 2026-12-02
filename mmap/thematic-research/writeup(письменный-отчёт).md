@@ -70,15 +70,25 @@
     - [3.5.3. Xử lý lỗi bằng `errno`](#353-xử-lý-lỗi-bằng-errno)
     - [3.5.4. Error Handling khi nhiều process cùng tạo Shared Memory Object](#354-error-handling-khi-nhiều-process-cùng-tạo-shared-memory-object)
     - [3.5.5. Phân biệt lỗi của `shm_open()` với các API tiếp theo](#355-phân-biệt-lỗi-của-shm_open-với-các-api-tiếp-theo)
-  - 3.6. Phân tích System Call và Kernel implementation
+  - [3.6. Phân tích System Call và Kernel implementation](#36-phân-tích-system-call-và-kernel-implementation)
+    - [3.6.1. Tổng quan kiến trúc thực thi](#361-tổng-quan-kiến-trúc-thực-thi)
+    - [3.6.2. Tầng User Space - glibc implementation](#362-tầng-user-space---glibc-implementation)
+    - [3.6.3. Tầng System Call - `openat()`](#363-tầng-system-call---openat)
+    - [3.6.4. Tầng VFS - Pathname Lookup và Object Creation](#364-tầng-vfs---pathname-lookup-và-object-creation)
+    - [3.6.5. `struct inode`, `struct dentry` và `struct file`](#365-struct-inode-struct-dentry-và-struct-file)
+    - [3.6.6. Cấp phát và cài đặt File Descriptor](#366-cấp-phát-và-cài-đặt-file-descriptor)
+    - [3.6.7. Vai trò của `tmpfs` / `shmem` trong Kernel](#367-vai-trò-của-tmpfs--shmem-trong-kernel)
+    - [3.6.8. Quan sát System Call bằng `strace`](#368-quan-sát-system-call-bằng-strace)
 - 4.`ftruncate()`
   - 4.1. Function prototype
-  - 4.2. Tại sao cần thiết lập kích thước?
-  - 4.3. Thay đổi kích thước đối tượng shared memory
-  - 4.4. Quan hệ giữa object size và mapping length
-  - 4.5. File metadata và kernel implementation
-  - 4.6. Các lỗi thường gặp
-  - 4.7. Phân tích hành vi khi truy cập vùng mapping vượt kích thước đối tượng
+  - 4.2. Vai trò của `ftruncate()`
+  - 4.3. Tại sao cần thiết lập kích thước?
+  - 4.4. Thay đổi kích thước đối tượng shared memory
+  - 4.5. Quan hệ giữa object size và mapping length
+  - 4.6. File metadata và kernel implementation
+  - 4.7. Cơ chế hoạt động của `ftruncate()`
+  - 4.8. Các lỗi thường gặp
+  - 4.9. Phân tích hành vi khi truy cập vùng mapping vượt kích thước đối tượng
 
 </td>
 <td valign="top" width="50%">
@@ -2815,7 +2825,7 @@ Luồng xử lý khái quát trên Linux:
 
 Đây là sơ đồ kiến trúc khái quát, không phải call graph chính xác của mọi phiên bản Linux hoặc mọi libc.
 
-#### 3.6.2. Tầng User Space — glibc implementation
+#### 3.6.2. Tầng User Space - glibc implementation
 
 Khi chương trình gọi:
 
@@ -2847,7 +2857,7 @@ Có hai điểm cần phân biệt:
 
 Tên system call thực tế có thể khác tùy phiên bản libc, hệ điều hành và kiến trúc. Vì vậy, cần dùng `strace` để xác nhận thay vì giả định mọi môi trường đều có cùng đường đi.
 
-#### 3.6.3. Tầng System Call — `openat()`
+#### 3.6.3. Tầng System Call - `openat()`
 
 `openat()` là system call cho phép process mở hoặc tạo file dựa trên một directory file descriptor và pathname tương ứng. Prototype ở cấp API:
 
@@ -2876,7 +2886,7 @@ openat(AT_FDCWD, "/dev/shm/my_shared_memory", O_RDWR | O_CREAT, 0600);
 
 Trong trường hợp này, pathname là absolute path nên `AT_FDCWD` không ảnh hưởng đến cách phân giải đường dẫn. Một số cờ bổ sung như `O_NOFOLLOW` hoặc `O_CLOEXEC` có thể xuất hiện trong lời gọi thực tế do implementation sử dụng. Đặc biệt, `shm_open()` phải đảm bảo descriptor trả về có `FD_CLOEXEC` theo yêu cầu của POSIX. Không nên nhầm điều này với việc bắt buộc ứng dụng truyền `O_CLOEXEC` vào `shm_open()`.
 
-#### 3.6.4. Tầng VFS — Pathname Lookup và Object Creation
+#### 3.6.4. Tầng VFS - Pathname Lookup và Object Creation
 
 Sau khi Kernel nhận system call `openat()`, quá trình xử lý chuyển sang Virtual File System (VFS). VFS là lớp trung gian cung cấp giao diện thống nhất để Kernel thao tác với nhiều filesystem khác nhau, chẳng hạn `ext4`, `XFS`, `tmpfs`. Đối với POSIX Shared Memory trên Linux, `/dev/shm` thường được mount bằng `tmpfs`. Vì vậy, khi glibc chuyển tên Shared Memory Object thành pathname tương ứng, VFS sẽ phân giải pathname đó trong filesystem này. Có thể chia quá trình xử lý thành các bước:
 
@@ -3041,11 +3051,9 @@ Do đó, cần phân biệt:
 
 #### 3.6.8. Quan sát System Call bằng `strace`
 
-Thay vì chỉ đọc lý thuyết, có thể quan sát trực tiếp quá trình `shm_open()` thực hiện system call nào.
+Thay vì chỉ đọc lý thuyết, có thể quan sát trực tiếp quá trình `shm_open()` thực hiện system call nào. Tạo một chương trình đơn giản:
 
-Tạo một chương trình đơn giản:
-
-```
+```c
 #include <stdio.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -3090,9 +3098,7 @@ Một kết quả có thể như sau:
 <img src="image/image5.png" alt="strace">
 </p>
 
-Các syscall và flags cụ thể phụ thuộc vào phiên bản libc và implementation.
-
-Phân tích:
+Các syscall và flags cụ thể phụ thuộc vào phiên bản libc và implementation. Phân tích:
 
 <div align="center">
 
@@ -3110,7 +3116,288 @@ Phân tích:
 Nếu thấy `fcntl()` xuất hiện, cần kiểm tra đối số để xác định nó đang đọc hay thiết lập descriptor flags. Một số implementation thiết lập `FD_CLOEXEC` thông qua cơ chế này; implementation khác có thể xử lý theo cách khác.
 
 > [!IMPORTANT]
-> Điểm quan trọng của thí nghiệm: `strace` cho phép xác định system call thực tế được thực thi, thay vì suy luận rằng tồn tại một system call riêng tên `shm_open`.
+> **Điểm quan trọng của thí nghiệm:** `strace` cho phép xác định system call thực tế được thực thi, thay vì suy luận rằng tồn tại một system call riêng tên `shm_open`.
+
+---
+
+## 4.`ftruncate()`
+
+`ftruncate()` là API thuộc POSIX, được sử dụng để thay đổi kích thước của một file hoặc object thông qua File Descriptor. Trong kiến trúc POSIX Shared Memory, `ftruncate()` đảm nhiệm việc thiết lập kích thước của Shared Memory Object sau khi object được tạo hoặc mở bằng `shm_open()`. Đây là bước quan trọng vì một Shared Memory Object mới được tạo bằng `shm_open()` thường có kích thước ban đầu bằng 0 byte. Muốn sử dụng object làm backing storage cho một vùng nhớ có kích thước cụ thể, process cần thiết lập kích thước trước khi ánh xạ bằng `mmap()`. Luồng API cơ bản:
+
+```
+shm_open()
+    |
+    v
+Shared Memory Object
+    |
+    | Initial size = 0
+    |
+    v
+ftruncate(fd, length)
+    |
+    v
+Shared Memory Object
+    |
+    | New logical size = length
+    |
+    v
+  mmap()
+    |
+    v
+Memory Mapping
+```
+
+> [!NOTE]
+> **Cần lưu ý ngay từ đầu:** `ftruncate()` thay đổi kích thước logic của object, không đồng nghĩa với việc lập tức cấp phát toàn bộ physical memory tương ứng.
+
+### 4.1. Function prototype
+
+Nó có prototype như sau:
+
+```c
+#include <unistd.h>
+#include <sys/types.h>
+
+int ftruncate(int fd, off_t length);
+```
+
+Hai tham số:
+- `fd`: File Descriptor tham chiếu đến object cần thay đổi kích thước
+- `length`: Kích thước mới của object, tính bằng byte
+
+Giá trị trả về:
+- `0`: Thao tác thành công
+- `-1`: Thao tác thất bại, nguyên nhân được lưu trong `errno`
+
+**Ví dụ:**
+
+```c
+if (ftruncate(fd, 4096) == -1) {
+    perror("ftruncate"); //nếu thất bại nó sẽ trả về -1 như đã nêu trên.
+}
+```
+
+Lệnh này yêu cầu Kernel thay đổi kích thước Shared Memory Object được tham chiếu bởi `fd` thành 4096 byte. Ở đây, 4096 là kích thước object tính theo byte, không phải số lượng page.
+
+
+### 4.2. Vai trò của `ftruncate()`
+
+Để hiểu tại sao cần `ftruncate()`, hãy xét quá trình tạo Shared Memory Object. Khi gọi:
+
+```c
+int fd = shm_open("/my_shared_memory", O_CREAT | O_RDWR, 0600);
+```
+
+Object mới được tạo có kích thước ban đầu bằng 0. Có thể kiểm tra bằng `fstat()`:
+
+```c
+struct stat st;
+
+if (fstat(fd, &st) == -1) {
+    perror("fstat");
+}
+
+printf("Object size: %lld bytes\n", (long long)st.st_size);
+```
+
+Kết quả thường là:
+
+```
+Object size: 0 bytes
+```
+
+Lúc này, process đã có File Descriptor để tham chiếu đến Shared Memory Object, nhưng object chưa có kích thước dữ liệu hữu ích để tạo một mapping tương ứng. Tiếp theo `ftruncate(fd, 4096);`, kết quả:
+
+```
+Before ftruncate():
+    Shared Memory Object
+    st_size = 0
+
+After ftruncate():
+    Shared Memory Object
+    st_size = 4096
+```
+
+Như vậy, `ftruncate()` cho phép process xác định kích thước backing object trước khi sử dụng `mmap()`.
+
+### 4.3. Tại sao cần thiết lập kích thước?
+### 4.4. Thay đổi kích thước đối tượng shared memory
+#### 4.4.1. Tăng kích thước (Growing)
+
+Là việc tăng cao kích thước cũ thành kích thước mới với dung lượng lớn hơn. **Ví dụ:**
+
+```c
+ftruncate(fd, 4096); //cung cấp kích thước lần một này gọi là kích thước cũ 4KB
+ftruncate(fd, 8192); //cung cấp kích thước lần hai này gọi là kích thước mới 8KB
+```
+
+Kích thước thay đổi:
+
+```
+Initial:
++--------------------+
+|                    |
++--------------------+
+Size = 0
+
+After ftruncate(4096):
++--------------------+
+|                    |
++--------------------+
+Size = 4096
+
+After ftruncate(8192):
++--------------------+--------------------+
+|                    |                    |
++--------------------+--------------------+
+Size = 8192
+```
+
+Khi kích thước tăng, phần mở rộng của file được đọc như các byte có giá trị `0`. Tuy nhiên, điều này không có nghĩa Kernel nhất thiết phải cấp phát toàn bộ physical pages ngay tại thời điểm gọi `ftruncate()`.
+
+#### 4.4.2. Giảm kích thước (Shrinking)
+
+Là việc giảm kích thước cũ thành kích thước mới với dung lượng nhỏ hơn.**Ví dụ:**
+
+```c
+ftruncate(fd, 4096); //cái cũ là 4KB
+ftruncate(fd, 1024); //cái mới là 1KB
+```
+
+Kích thước thay đổi:
+
+```
+Before:
++----------------------------------------+
+|                                        |
++----------------------------------------+
+Size = 4096
+
+After:
++----------+
+|          |
++----------+
+Size = 1024
+```
+
+Phần dữ liệu nằm ngoài kích thước mới bị loại bỏ khỏi object. Nếu sau đó tăng kích thước trở lại, phần dữ liệu được mở rộng sẽ đọc như byte `0`, chứ không khôi phục dữ liệu đã bị loại bỏ.
+
+> [!WARNING]
+> **Cảnh báo kỹ thuật:** Nếu process khác đang mapping object và truy cập vùng đã bị truncate, thao tác truy cập có thể gây `SIGBUS`. Vì vậy, không nên tùy tiện thay đổi kích thước object khi các process khác đang sử dụng mapping.
+
+### 4.5. Quan hệ giữa object size và mapping length
+
+Đây là mối quan hệ quan trọng nhất khi nghiên cứu `ftruncate()` trong POSIX Shared Memory. Hai API đảm nhiệm hai nhiệm vụ khác nhau:
+- `ftruncate()`: thiết lập kích thước của Shared Memory Object.
+- `mmap()`: tạo một vùng ánh xạ trong Virtual Address Space của process.
+
+Ví dụ:
+
+```c
+ftruncate(fd, 8192); //cấp phát cho shm 8KB
+
+void *ptr = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); //tạo một vùng ánh xạ trong vùng địa chỉ của tiến trình trỏ vào file descriptor của shm
+```
+
+Có thể hình dung quan hệ:
+
+```
+             Shared Memory Object
+             st_size = 8192 bytes
+                      |
+          +-----------+-----------+
+          |                       |
+          v                       v
+       Process A               Process B
+          |                       |
+        mmap()                  mmap()
+          |                       |
+          v                       v
+    Virtual Address         Virtual Address
+       Space A                 Space B
+          |                       |
+          +-----------+-----------+
+                      |
+               Shared Backing
+                   Pages
+```
+
+Hai process có thể sử dụng hai địa chỉ ảo khác nhau để truy cập cùng một Shared Memory Object.
+
+<details>
+	<summary><b>[Câu hỏi]</b> Vậy cấp phát một vùng ánh xạ vào fd của shm cho mục đích gì?</summary>
+<table>
+<tr>
+<td>
+
+<sub>--đã hết phần giải thích--</sub>
+</td>
+</tr>
+</table>
+</details>
+
+#### 4.5.1. Điều gì xảy ra nếu không gọi `ftruncate()`?
+
+Giả sử process thực hiện:
+
+```c
+int fd = shm_open("/my_shared_memory", O_CREAT | O_RDWR, 0600);
+```
+
+Object mới có kích thước `0` byte. Sau đó, process gọi:
+
+```c
+void *ptr = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+```
+
+Trên Linux, mapping vượt quá kích thước object có thể vẫn được tạo thành công. Tuy nhiên, việc truy cập các trang nằm ngoài phạm vi object có thể gây `SIGBUS`. Do đó, không nên hiểu rằng `mmap()` thành công đồng nghĩa với việc toàn bộ vùng nhớ đã có backing storage hợp lệ. Quy trình thông thường nên là:
+
+```
+shm_open()
+    |
+    v
+ftruncate(fd, size)
+    |
+    v
+mmap(..., size, ..., fd, 0)
+```
+
+#### 4.5.2. Kích thước object và kích thước mapping
+
+Hai giá trị này có liên quan nhưng không đồng nhất.
+
+<div align="center">
+
+| Thành phần	| Được xác định bởi |
+|-|-|
+| Object size |	`ftruncate()` |
+| Mapping length |	Tham số length của `mmap()` |
+| Mapping start address	| Giá trị trả về của `mmap()` |
+| Physical pages	| Cơ chế quản lý bộ nhớ của Kernel |
+
+</div>
+
+Ví dụ:
+
+```c
+ftruncate(fd, 8192); // cấp phát cho shm là 8KB.
+
+void *ptr = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); //nhưng lại cấp phát cho mapping là 4KB.
+```
+
+Trong trường hợp này:
+- Shared Memory Object có kích thước 8192 byte.
+- Process chỉ ánh xạ 4096 byte đầu tiên.
+- Phần 4096 byte còn lại vẫn thuộc object nhưng chưa nằm trong mapping này.
+
+Nghĩa khá đơn giản nếu `ftruncate()` đã cấp phát `8KB` nhưng mapping chỉ được cấp phát `4KB` thì tiến trình chỉ ánh xạ `4KB` đầu tiên, còn lại vẫn thuộc object chưa nằm trong mapping
+
+### 4.6. File metadata và kernel implementation
+### 4.7. Cơ chế hoạt động của `ftruncate()`
+### 4.8. Các lỗi thường gặp
+### 4.9. Phân tích hành vi khi truy cập vùng mapping vượt kích thước đối tượng
+
+---
 
 ### 5.5. Demand Paging
 
@@ -3121,14 +3408,7 @@ Nói cách khác, Kernel không nhất thiết phải cấp phát và đưa toà
 - **Tại sao cần Demand Paging?:** Giả sử một chương trình yêu cầu ánh xạ một vùng nhớ có kích thước 100 MB:
 
   ```c
-  void *ptr = mmap(
-      NULL,
-      100 * 1024 * 1024,
-      PROT_READ | PROT_WRITE,
-      MAP_SHARED,
-      fd,
-      0
-  );
+  void *ptr = mmap(NULL, 100 * 1024 * 1024, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
   ```
 
   Nếu Kernel phải cấp phát toàn bộ 100 MB Physical Memory ngay khi gọi `mmap()`, hệ thống sẽ phải tiêu tốn tài nguyên RAM ngay cả khi chương trình chỉ sử dụng một phần rất nhỏ vùng nhớ đó. **Ví dụ:**
